@@ -1,31 +1,49 @@
 # 拾梗 · MemePocket
 
-Windows 表情包管理器。按 Ctrl + Alt + M，输入心情或关键词，回车复制第一张，切回聊天框粘贴。
+Windows 上的表情包选择器。按 Ctrl + Alt + M，输入「不想上班」，按 Enter 复制第一张结果，在聊天框中粘贴。
 
-[下载免安装版](https://github.com/kingheady/MemePocket/releases/latest/download/MemePocket.exe) · 适用于装有 .NET Framework 4.5 或更高版本的 Windows 10 / 11。首版未做代码签名。
+[下载 Windows x64 版](https://github.com/kingheady/MemePocket/releases/latest/download/MemePocket-v0.2.0-windows-x64.zip) · [架构与同步说明](ARCHITECTURE.md) · [旧版 v0.1.0](https://github.com/kingheady/MemePocket/releases/tag/v0.1.0)
 
-## 用法
+## 开始使用
 
-- 启动后拖入 PNG、JPG、JPEG、BMP、GIF，或点「导入图片」。导入会复制文件，同名异图自动编号。默认图库为系统图片目录中的 MemePocket。
-- 左侧新建文件夹，选中分类后导入。已有目录可从「··· → 切换图库」直接打开。选择「全部表情」时导入到根目录。移动、改名用「··· → 打开文件夹」，完成后按 F5。
-- 单击复制图片，右键编辑搜索标签或复制原文件。GIF 用静态缩略图，复制时保留原文件，粘贴效果取决于聊天软件。
-- 关闭窗口或按 Esc 隐藏。双击托盘图标也能唤起。通过「··· → 退出拾梗」彻底退出。
+1. 从托盘退出旧版，完整解压 ZIP 后运行 MemePocket.exe，保留同目录的 WebView2Loader.dll。适用于安装了 WebView2 Runtime 的 Windows 10 / 11 x64。发布文件未签名。
+2. 首次启动会读取旧版保存的图库路径，默认使用系统图片目录下的 MemePocket。也可以点击左下角的图库名切换目录，原文件不会被移动。
+3. 拖入图片或点「导入」。点击「文件夹」旁的加号在当前目录下新建分类。选中某个文件夹时，图片会导入该文件夹。支持 PNG、JPG、WebP、BMP 和 GIF。
+4. 搜索匹配文件名、目录和标签。右键编辑标签，例如「小猫 无语 摸鱼」。支持口语和同义词，不分析图片像素，不上传图片给模型。
+5. 悬停约 0.6 秒预览，星标收藏。单击复制并隐藏。GIF 以文件形式复制，其他图片也可右键复制原文件。粘贴表现取决于聊天应用。
 
-## 让多台电脑共用图库
+| 操作 | 快捷键 |
+| --- | --- |
+| 显示或隐藏 | Ctrl + Alt + M，冲突时依次尝试 Ctrl + Shift + M、Alt + Shift + M。以窗口底部为准 |
+| 聚焦搜索 | Ctrl + F |
+| 选择上一张或下一张 | ↑ / ↓ |
+| 复制 | Enter |
+| 返回、清空搜索或隐藏 | Esc |
+| 重新计算文件哈希并扫描 | F5 |
 
-在云盘内建一个专用文件夹，将图片、分类和已有的 .memepocket 子目录一起放入。等云盘同步完成，每台电脑都将该目录设为本地可用，再分别打开拾梗切换到它。切换只更改路径，不会自动迁移旧图库。按 F5 或重新唤起时扫描变化。扫描会读取原图，在线占位文件可能触发下载。
+窗口关闭时驻留托盘。单击托盘图标或再次运行程序可打开已有实例，右键托盘菜单退出。
 
-图片以 SHA-256 关联 UTF-8 标签文件，相同内容共享标签。改名或移动到同一图库内的其他分类仍保留标签。保存前检测本地变化，临时文件写完再替换。避免多端同时改同一张图的标签，云盘冲突副本需手动合并。没有独立同步服务器、自动冲突合并或手机客户端。手机可通过云盘查看或添加图片。
+## 多设备共用
 
-## 实现与测试
+在两台电脑的云盘客户端中同步同一个**专用文件夹**，设为本地可用，在拾梗左下角分别选择它。迁移时一并复制隐藏的 .memepocket 子目录。手机可用云盘 App 添加图片。上传、下载和离线可用性由云盘客户端负责。等文件同步完成后重新唤起或按 F5。
 
-C# / WinForms / System.Drawing / Win32 RegisterHotKey。程序不调用模型或自行上传图库。搜索使用路径、标签、连续双字片段与内置同义词，例如「不想上班」可匹配「摆烂」。随机文件名的图片建议先标注，未实现 OCR 或视觉识别。
+图片、目录和标签可以随云盘同步。收藏、最近使用和 SQLite 索引只在本机保存。没有手机原生客户端、独立云端账号或内置 WebDAV。不要同时在多端修改同一图片的标签；云盘生成的冲突副本需手动处理。
 
-在 64 位 Windows 上运行 build.cmd 生成 MemePocket.exe，无需 NuGet。PowerShell 中可执行以下自测，测试目录与预览图会保留在当前目录。
+## 从源码构建
+
+使用 Node.js 24、Rust stable 和 Windows 开发工具链。以下命令在项目根目录执行。前端必须先构建，Rust 默认启用 custom-protocol，将 dist 嵌入 EXE。GNU 工具链还需要把构建目录中的 WebView2Loader.dll 一同分发。
 
 ~~~powershell
-& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /codepage:65001 /out:test.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll Pocket.cs
-.\test.exe --test
+npm ci
+npm test
+npm run build
+cd src-tauri
+cargo test --release --locked
+cargo run --release --locked --features smoke
+cargo build --release --locked
 ~~~
 
-自测覆盖同名去重、同名异图、标签更新、改名、搜索、目录扫描、窗口与网格筛选。真实多机同步和不同聊天客户端的粘贴行为需要在相应环境验证。
+发布普通构建的 src-tauri/target/release/memepocket.exe。smoke 是临时图库测试，运行后自动退出，不能用测试程序替代普通构建。若要单独运行前端开发服务器，先 npm run dev，再在 src-tauri 运行 cargo run --no-default-features。
+
+交互参考 [OhMyMeme](https://github.com/OhMyMeme/OhMyMeme) 的快捷呼出、悬停预览和点击复制流程。界面与实现独立编写。
+

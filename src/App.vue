@@ -1,0 +1,489 @@
+<script setup lang="ts">
+import { computed, ref, onMounted, nextTick, watch } from "vue";
+import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  Search,
+  Plus,
+  Star,
+  Clock3,
+  LayoutGrid,
+  Folder,
+  FolderOpen,
+  RefreshCw,
+  Minus,
+  X,
+  Maximize2,
+  ArrowDownAZ,
+  ArrowDownWideNarrow,
+  ChevronDown,
+  Upload,
+  Smile,
+} from "lucide-vue-next";
+import { score } from "./search";
+type Item = {
+  path: string;
+  name: string;
+  folder: string;
+  hash: string;
+  tags: string;
+  fav: boolean;
+  used: number;
+  time: number;
+};
+type Library = {
+  root: string;
+  items: Item[];
+  folders: string[];
+  failed: number;
+};
+const win = getCurrentWindow();
+const lib = ref<Library>({ root: "", folders: [], items: [], failed: 0 });
+const tab = ref("all"),
+  q = ref(""),
+  alpha = ref(false),
+  drag = ref(false),
+  busy = ref(false),
+  error = ref(""),
+  notice = ref(""),
+  hot = ref("Ctrl+Alt+M");
+const modal = ref(""),
+  target = ref<Item>(),
+  input = ref(""),
+  preview = ref<Item>(),
+  search = ref<HTMLInputElement>(),
+  edit = ref<HTMLInputElement>(),
+  scroll = ref<HTMLElement>();
+const selected = ref(-1),
+  limit = ref(60);
+let timer: number, tid: number;
+const nav = [
+  { id: "all", name: "全部表情", icon: LayoutGrid },
+  { id: "fav", name: "我的收藏", icon: Star },
+  { id: "recent", name: "最近使用", icon: Clock3 },
+];
+const dir = computed(() =>
+  tab.value.startsWith("dir:") ? tab.value.slice(4) : "",
+);
+const title = computed(
+  () =>
+    nav.find((n) => n.id === tab.value)?.name ||
+    dir.value.split("\\").pop() ||
+    "未分类",
+);
+const results = computed(() => {
+  const list = lib.value.items.filter((i) =>
+    tab.value === "fav"
+      ? i.fav
+      : tab.value === "recent"
+        ? i.used > 0
+        : tab.value === "all" ||
+          i.folder === dir.value ||
+          (!!dir.value && i.folder.startsWith(dir.value + "\\")),
+  );
+  const query = q.value.trim();
+  return list
+    .map((i) => ({
+      i,
+      s: query ? score(query, i.name + " " + i.tags + " " + i.folder) : 1,
+    }))
+    .filter((x) => x.s > 0)
+    .sort(
+      (a, b) =>
+        b.s - a.s ||
+        (tab.value === "recent"
+          ? b.i.used - a.i.used
+          : alpha
+            ? a.i.name.localeCompare(b.i.name, "zh-CN")
+            : b.i.time - a.i.time),
+    )
+    .map((x) => x.i);
+});
+function message(s: string) {
+  notice.value = s;
+  clearTimeout(tid);
+  tid = window.setTimeout(() => (notice.value = ""), 2600);
+}
+function leave() {
+  clearTimeout(timer);
+  preview.value = undefined;
+}
+function hover(i: Item) {
+  leave();
+  timer = window.setTimeout(() => (preview.value = i), 620);
+}
+watch([tab, q, alpha], () => {
+  leave();
+  selected.value = -1;
+  limit.value = 60;
+  if (scroll.value) scroll.value.scrollTop = 0;
+});
+function select(t: string) {
+  tab.value = t;
+  q.value = "";
+  search.value?.focus();
+}
+async function load(refresh = false) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    lib.value = await invoke<Library>("library", { refresh });
+    if (dir.value && !lib.value.folders.includes(dir.value)) select("all");
+  } catch (e) {
+    error.value = String(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function act(op: string, i?: Item, paths: string[] = []) {
+  if (busy.value) return;
+  busy.value = true;
+  leave();
+  error.value = "";
+  try {
+    const value = await invoke<string>("action", {
+      a: {
+        op,
+        path: i?.path ?? dir.value,
+        hash: i?.hash ?? "",
+        value: input.value,
+        base: i?.tags ?? "",
+        paths,
+      },
+    });
+    if (op === "copy" || op === "file") {
+      if (i) i.used = Date.now();
+      modal.value = "";
+      await win.hide();
+      return;
+    }
+    if (op === "star" || op === "tags") {
+      for (const x of lib.value.items)
+        if (x.hash === i?.hash) {
+          if (op === "star") x.fav = !x.fav;
+          else x.tags = value;
+        }
+      if (op === "tags") {
+        modal.value = "";
+        message("标签已保存");
+      }
+      return;
+    }
+    if (op === "choose" && !value) return;
+    modal.value = "";
+    select(
+      op === "folder"
+        ? "dir:" + value
+        : op === "import" && tab.value.startsWith("dir:")
+          ? tab.value
+          : "all",
+    );
+    busy.value = false;
+    await load();
+  } catch (e) {
+    error.value = String(e);
+    modal.value = "";
+    if (op === "import") {
+      busy.value = false;
+      const msg = error.value;
+      await load();
+      error.value = msg;
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+function dialog(mode: string, i?: Item) {
+  leave();
+  target.value = i;
+  modal.value = mode;
+  input.value = i?.tags || "";
+  nextTick(() => edit.value?.focus());
+}
+function key(e: KeyboardEvent) {
+  if (e.isComposing) return;
+  if (e.key === "Escape") {
+    if (modal.value) modal.value = "";
+    else if (q.value) q.value = "";
+    else win.hide();
+    return;
+  }
+  if (modal.value) return;
+  if (e.key === "F5") {
+    e.preventDefault();
+    load(true);
+  }
+  if (e.ctrlKey && e.key === "f") {
+    e.preventDefault();
+    search.value?.select();
+  }
+  if (e.target instanceof HTMLButtonElement && e.key === "Enter") return;
+  if (e.key === "Enter" && results.value.length) {
+    e.preventDefault();
+    act("copy", results.value[Math.max(selected.value, 0)]);
+  }
+  if (["ArrowDown", "ArrowUp"].includes(e.key) && results.value.length) {
+    e.preventDefault();
+    selected.value = Math.max(
+      0,
+      Math.min(
+        results.value.length - 1,
+        selected.value + (e.key === "ArrowDown" ? 1 : -1),
+      ),
+    );
+    limit.value = Math.max(limit.value, selected.value + 1);
+    nextTick(() =>
+      document.querySelector(".chosen")?.scrollIntoView({ block: "nearest" }),
+    );
+  }
+}
+onMounted(async () => {
+  window.addEventListener("keydown", key);
+  win.listen("wake", () => {
+    leave();
+    if (!modal.value) {
+      search.value?.select();
+      load();
+    }
+  });
+  win.onDragDropEvent(({ payload: p }) => {
+    drag.value = p.type === "over" || p.type === "enter";
+    if (p.type === "drop" && !modal.value) act("import", undefined, p.paths);
+  });
+  search.value?.focus();
+  load();
+  hot.value = await invoke<string>("hotkey");
+});
+</script>
+<template>
+  <div class="frame" @contextmenu.prevent>
+    <aside>
+      <div class="brand" data-tauri-drag-region>
+        <Smile :size="27" :stroke-width="2.3" />拾梗
+      </div>
+      <button
+        v-for="n in nav"
+        :class="{ on: tab === n.id }"
+        @click="select(n.id)"
+      >
+        <component :is="n.icon" />{{ n.name }}
+      </button>
+      <div class="cap">
+        文件夹<button @click="dialog('folder')" title="新建文件夹">
+          <Plus />
+        </button>
+      </div>
+      <div class="folders">
+        <button
+          v-for="d in ['', ...lib.folders]"
+          :title="d || '未分类'"
+          :class="{ on: tab === 'dir:' + d }"
+          @click="select('dir:' + d)"
+          :style="{
+            paddingLeft: 12 + Math.min(3, d.split('\\').length - 1) * 12 + 'px',
+          }"
+        >
+          <Folder /><span>{{ d.split("\\").pop() || "未分类" }}</span>
+        </button>
+      </div>
+      <button
+        class="root"
+        :title="lib.root + ' · 切换图库'"
+        @click="act('choose')"
+      >
+        <FolderOpen /><span>{{ lib.root.split("\\").pop() || "切换图库" }}</span
+        ><ChevronDown />
+      </button>
+    </aside>
+    <main>
+      <header data-tauri-drag-region @dblclick.self="win.toggleMaximize()">
+        <button @click="win.minimize()" title="最小化"><Minus /></button
+        ><button @click="win.toggleMaximize()" title="最大化">
+          <Maximize2 /></button
+        ><button @click="win.hide()" title="隐藏至托盘"><X /></button>
+      </header>
+      <div class="tools">
+        <label
+          ><Search /><input
+            ref="search"
+            v-model="q"
+            placeholder="搜索表情、标签或心情"
+            maxlength="80"
+          /><button v-if="q" @click="q = ''"><X /></button
+          ><kbd v-else>Ctrl F</kbd></label
+        >
+        <button class="primary" @click="act('import')"><Plus />导入</button>
+      </div>
+      <div class="bar">
+        <strong>{{ title }}</strong
+        ><small>{{ results.length }}</small>
+        <div class="space"></div>
+        <button @click="load(true)" title="重新扫描图库 (F5)">
+          <RefreshCw :class="{ spin: busy }" />
+        </button>
+        <button
+          v-if="tab !== 'recent'"
+          @click="alpha = !alpha"
+          title="切换排序"
+        >
+          <component :is="alpha ? ArrowDownAZ : ArrowDownWideNarrow" />{{
+            alpha ? "名称" : "最新"
+          }}
+        </button>
+      </div>
+      <div
+        class="gallery"
+        ref="scroll"
+        @scroll="
+          leave();
+          if (
+            scroll &&
+            scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 160
+          )
+            limit += 60;
+        "
+      >
+        <div class="tiles" v-if="results.length">
+          <article
+            v-for="(i, k) in results.slice(0, limit)"
+            :key="i.path"
+            :class="{ chosen: k === selected }"
+            @click="act('copy', i)"
+            @contextmenu.prevent="dialog('tags', i)"
+            @mouseenter="hover(i)"
+            @mouseleave="leave"
+          >
+            <img
+              :src="convertFileSrc(i.path)"
+              loading="lazy"
+              :alt="i.name"
+              draggable="false"
+            />
+            <button
+              :class="{ saved: i.fav }"
+              @click.stop="act('star', i)"
+              @mouseenter="leave"
+              :title="i.fav ? '取消收藏' : '收藏'"
+            >
+              <Star :fill="i.fav ? 'currentColor' : 'none'" />
+            </button>
+          </article>
+        </div>
+        <div v-else class="empty">
+          <svg width="152" height="112" viewBox="0 0 152 112" fill="none">
+            <g
+              transform="rotate(-13 60 60)"
+              stroke="#33312c"
+              stroke-width="2.6"
+              stroke-linejoin="round"
+            >
+              <rect
+                x="26"
+                y="25"
+                width="75"
+                height="73"
+                rx="13"
+                fill="#ffbca6"
+              />
+              <path d="M36 65l18-14 14 11 8-6 14 15" stroke-linecap="round" />
+              <circle cx="45" cy="42" r="5" fill="white" />
+            </g>
+            <g
+              transform="rotate(10 95 58)"
+              stroke="#33312c"
+              stroke-width="2.6"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M58 35Q58 21 72 21H116Q130 21 130 35V75L110 96H72Q58 96 58 82Z"
+                fill="#ffe29b"
+              />
+              <path d="M110 96V84Q110 75 119 75H130" fill="white" />
+              <path
+                d="M81 45v7m23-7v7M79 62q14 18 29-1"
+                stroke-width="4"
+                stroke-linecap="round"
+              />
+            </g>
+            <path
+              d="M117 13l3-8m7 11 7-7m-1 14 9-3"
+              stroke="#f46a41"
+              stroke-width="3"
+              stroke-linecap="round"
+            />
+          </svg>
+          <template v-if="busy"><b>正在读取图库…</b></template>
+          <template v-else-if="!lib.items.length"
+            ><b>把表情拖到这里</b>
+            <p>支持 PNG、JPG、GIF、WebP 和 BMP</p>
+            <button class="outline" @click="act('choose')">
+              <FolderOpen />打开已有图库
+            </button></template
+          >
+          <template v-else
+            ><b>{{
+              q
+                ? "没有找到相关表情"
+                : tab === "fav"
+                  ? "点击表情右上角的星标收藏"
+                  : tab === "recent"
+                    ? "复制过的表情会出现在这里"
+                    : "这个文件夹还是空的"
+            }}</b
+            ><button class="outline" @click="select('all')">
+              查看全部表情
+            </button></template
+          >
+        </div>
+      </div>
+      <footer>
+        <span :title="lib.root">{{
+          error ||
+          notice ||
+          (lib.failed
+            ? "有 " + lib.failed + " 项无法读取，请检查云盘"
+            : !hot
+              ? "快捷键不可用，可从托盘或再次运行打开"
+              : "单击复制 · 右键编辑标签")
+        }}</span
+        ><kbd v-if="hot">{{ hot.split("+").join(" + ") }}</kbd>
+      </footer>
+    </main>
+    <div class="zoom" v-if="preview">
+      <img :src="convertFileSrc(preview.path)" /><span>{{ preview.name }}</span>
+    </div>
+    <div v-if="drag" class="drop">
+      <Upload />松开导入到{{ dir || "图库根目录" }}
+    </div>
+    <div class="shade" v-if="modal" @mousedown.self="modal = ''">
+      <form @submit.prevent="act(modal, target)">
+        <div class="bar">
+          <strong>{{ target ? "编辑标签" : "新建文件夹" }}</strong>
+          <div class="space"></div>
+          <button type="button" @click="modal = ''"><X /></button>
+        </div>
+        <img v-if="target" :src="convertFileSrc(target.path)" />
+        <p>
+          {{ target ? target.name : "所在位置 · " + (dir || "图库根目录") }}
+        </p>
+        <input
+          v-model="input"
+          ref="edit"
+          :maxlength="target ? 2000 : 80"
+          :placeholder="
+            target ? '用空格分隔，例如 猫猫 无语 摸鱼' : '文件夹名称'
+          "
+        />
+        <div class="actions">
+          <button v-if="target" type="button" @click="act('file', target)">
+            复制原文件
+          </button>
+          <div class="space"></div>
+          <button type="button" @click="modal = ''">取消</button
+          ><button class="primary" :disabled="busy">保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</template>
