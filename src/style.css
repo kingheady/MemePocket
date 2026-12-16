@@ -424,3 +424,14 @@ form input {
     transform: rotate(360deg);
   }
 }
+
+.bar .red,.red{color:#ba3923}
+.tiles .marked{outline:2px solid var(--accent)}
+.mark{display:grid;place-items:center;position:absolute;right:7px;top:7px;width:21px;height:21px;border-radius:6px;background:white;box-shadow:0 0 0 1px #8886}
+.marked .mark{background:var(--accent);color:white;box-shadow:none}
+.trashBox{background:white;padding:22px 24px;border-radius:16px;box-shadow:0 12px 44px #29201a20;width:420px;max-height:85vh;overflow:auto;overflow-wrap:anywhere}
+.trashBox .bar{margin:0 0 10px}.trashBox p{line-height:1.65}.help,.binRow small{font-size:12px;color:#77746e}.danger{background:#c7432c;color:white}.danger:hover{background:#a9301d}
+.samples,.binRow{display:flex;align-items:center;gap:8px}.samples img{width:64px;height:64px;object-fit:contain;border-radius:7px;background:var(--soft)}
+.binRow{justify-content:space-between;border-top:1px solid var(--line);padding:13px 0}.binRow div{min-width:0}.binRow b{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-bottom:4px}
+@media(max-height:540px){.brand{height:50px}.cap{margin-top:4px}aside button{height:32px}.folders{min-height:64px}}
+@media(max-width:780px){.bar button{font-size:12px;padding:5px;gap:2px}.bar strong{max-width:100px}}

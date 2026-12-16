@@ -61,6 +61,46 @@ fn masks(s: &str) -> String {
         chars.iter().rev().take(3).rev().collect::<String>()
     )
 }
+// Limit discovery to the usual account parent directories on fixed local drives.
+#[cfg(not(feature = "smoke"))]
+fn fixed_drives() -> Vec<PathBuf> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDriveTypeW(path: *const u16) -> u32;
+    }
+    (b'A'..=b'Z')
+        .filter_map(|d| {
+            let name = format!("{}:\\", d as char);
+            let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+            if unsafe { GetDriveTypeW(wide.as_ptr()) } == 3 {
+                Some(PathBuf::from(name))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+fn qq_roots(drives: &[PathBuf]) -> Vec<PathBuf> {
+    let mut parents = vec![];
+    for drive in drives {
+        parents.push(drive.join("Tencent Files"));
+        if let Ok(entries) = fs::read_dir(drive) {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().to_lowercase();
+                if !(name.contains("qq") || name.contains("tencent") || name.contains("腾讯"))
+                    || name == "tencent files"
+                {
+                    continue;
+                }
+                if !e.file_type().is_ok_and(|v| v.is_dir()) {
+                    continue;
+                }
+                parents.push(e.path().join("Tencent Files"));
+            }
+        }
+    }
+    parents.into_iter().filter(|p| p.is_dir()).collect()
+}
 fn roots(app: &AppHandle, source: &str) -> R<Vec<(Account, Vec<PathBuf>)>> {
     check(source)?;
     #[cfg(feature = "smoke")]
@@ -68,21 +108,36 @@ fn roots(app: &AppHandle, source: &str) -> R<Vec<(Account, Vec<PathBuf>)>> {
     #[cfg(not(feature = "smoke"))]
     let docs = app.path().document_dir()?;
     let mut out = vec![];
-    let parents: &[&str] = if source == "QQ" {
-        &["Tencent Files"]
+    let mut parents = if source == "QQ" {
+        vec![docs.join("Tencent Files")]
     } else {
-        &["WeChat Files", "xwechat_files"]
+        vec![docs.join("WeChat Files"), docs.join("xwechat_files")]
     };
+    #[cfg(not(feature = "smoke"))]
+    if source == "QQ" {
+        parents.extend(qq_roots(&fixed_drives()));
+    }
+    #[cfg(feature = "smoke")]
+    if source == "QQ" {
+        parents.extend(qq_roots(&[smoke::root().join("drive")]));
+    }
+    let mut seen = HashSet::new();
     for parent in parents {
-        if let Ok(entries) = fs::read_dir(docs.join(parent)) {
+        if let Ok(entries) = fs::read_dir(&parent) {
             for d in entries.flatten() {
                 let id = d.file_name().to_string_lossy().into_owned();
                 if !d.path().is_dir()
                     || d.file_type()?.is_symlink()
                     || id.starts_with('.')
                     || id == "all_users"
-                    || (*parent == "Tencent Files" && !id.bytes().all(|b| b.is_ascii_digit()))
+                    || (source == "QQ" && !id.bytes().all(|b| b.is_ascii_digit()))
                 {
+                    continue;
+                }
+                let Ok(canonical) = d.path().canonicalize() else {
+                    continue;
+                };
+                if !seen.insert(canonical) {
                     continue;
                 }
                 let paths = account_paths(&d.path(), source);
@@ -91,7 +146,10 @@ fn roots(app: &AppHandle, source: &str) -> R<Vec<(Account, Vec<PathBuf>)>> {
                 }
                 let scope = if paths.is_empty() {
                     "未找到表情目录"
-                } else if *parent == "xwechat_files" {
+                } else if source == "QQ" && paths.iter().any(|p| p.ends_with("personal_emoji/Ori"))
+                {
+                    "QQ 个人表情原图"
+                } else if parent.ends_with("xwechat_files") {
                     "本地表情缓存"
                 } else {
                     "自定义表情"
@@ -136,12 +194,20 @@ fn roots(app: &AppHandle, source: &str) -> R<Vec<(Account, Vec<PathBuf>)>> {
             }
         }
     }
-    out.sort_by_key(|(a, p)| (p.is_empty(), a.label.clone()));
+    out.sort_by_key(|(a, p)| (p.is_empty(), !a.scope.contains("原图"), a.label.clone()));
     Ok(out)
 }
 fn account_paths(p: &Path, source: &str) -> Vec<PathBuf> {
+    if source == "QQ"
+        && p.ends_with("personal_emoji")
+        && p.join("Ori").is_dir()
+        && inside(p, &p.join("Ori")).is_ok()
+    {
+        return vec![p.join("Ori")];
+    }
     let subs: &[&str] = if source == "QQ" {
         &[
+            "nt_qq/nt_data/Emoji/personal_emoji/Ori",
             "CustomFace",
             "Image/CustomFace",
             "nt_qq/nt_data/Emoji/emoji-custom",
@@ -164,6 +230,7 @@ fn account_paths(p: &Path, source: &str) -> Vec<PathBuf> {
         .filter(|d| d.is_dir() && inside(p, d).is_ok())
         .collect();
     if paths.is_empty()
+        && (!p.ends_with("Ori") || p.ends_with("personal_emoji/Ori"))
         && p.file_name()
             .is_some_and(|s| subs.iter().any(|sub| Path::new(sub).file_name() == Some(s)))
     {
@@ -478,4 +545,55 @@ mod tests {
         assert_eq!(fs::read(path)?, bytes);
         Ok(())
     }
+}
+
+#[cfg(all(test, not(feature = "smoke")))]
+#[test]
+#[ignore = "Read-only check of accessible QQ personal originals, outputs counts only"]
+fn local_qq_check() -> R<()> {
+    let mut count = 0;
+    let mut unique = HashSet::new();
+    let mut gifs = 0;
+    let mut skipped = 0;
+    for parent in qq_roots(&fixed_drives()) {
+        for d in fs::read_dir(parent)?.flatten() {
+            if !d
+                .file_name()
+                .to_string_lossy()
+                .bytes()
+                .all(|c| c.is_ascii_digit())
+            {
+                continue;
+            }
+            for folder in account_paths(&d.path(), "QQ") {
+                if !folder.ends_with("personal_emoji/Ori") {
+                    continue;
+                }
+                for f in walkdir::WalkDir::new(folder)
+                    .into_iter()
+                    .flatten()
+                    .filter(|e| e.file_type().is_file())
+                {
+                    let Ok(b) = read(&Origin::Disk(f.into_path())) else {
+                        skipped += 1;
+                        continue;
+                    };
+                    let Ok(k) = kind(&b) else {
+                        skipped += 1;
+                        continue;
+                    };
+                    count += 1;
+                    if unique.insert(digest(&b)) && k == "gif" {
+                        gifs += 1
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "Originals {count} unique {} GIF {gifs} unreadable {skipped}",
+        unique.len()
+    );
+    assert!(count > 0);
+    Ok(())
 }

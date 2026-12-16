@@ -20,6 +20,10 @@ import {
   Upload,
   Cloud,
   PackageOpen,
+  Trash2,
+  CheckSquare,
+  Check,
+  RotateCcw,
 } from "lucide-vue-next";
 import Transfer from "./Transfer.vue";
 import { score } from "./search";
@@ -106,6 +110,84 @@ const results = computed(() => {
     )
     .map((x) => x.i);
 });
+type TrashRow = { id: string; label: string; count: number };
+const picking = ref(false),
+  marked = ref(new Set<string>()),
+  rows = ref<TrashRow[]>([]);
+const pending = ref<Item[]>([]),
+  removingFolder = ref(""),
+  trashError = ref(""),
+  trashBusy = ref(false);
+function finishSelection() {
+  marked.value.clear();
+  picking.value = false;
+}
+watch([tab, q], finishSelection);
+function tile(i: Item) {
+  if (!picking.value) {
+    act("copy", i);
+    return;
+  }
+  if (marked.value.has(i.path)) marked.value.delete(i.path);
+  else marked.value.add(i.path);
+}
+function askRemove(items: Item[], folder = "") {
+  if (busy.value || trashBusy.value || (!items.length && !folder)) return;
+  leave();
+  pending.value = items;
+  removingFolder.value = folder;
+  trashError.value = "";
+  modal.value = "remove";
+}
+function askFolder(folder: string) {
+  if (folder)
+    askRemove(
+      lib.value.items.filter(
+        (i) => i.folder === folder || i.folder.startsWith(folder + "\\"),
+      ),
+      folder,
+    );
+}
+function askMarked() {
+  askRemove(results.value.filter((i) => marked.value.has(i.path)));
+}
+async function trash(op: "list" | "recycle" | "restore", id = "") {
+  if (trashBusy.value || busy.value) return;
+  leave();
+  trashBusy.value = true;
+  trashError.value = "";
+  if (op === "list") {
+    modal.value = "bin";
+    rows.value = [];
+  }
+  try {
+    const req = {
+      root: lib.value.root,
+      folder: op === "recycle" ? removingFolder.value : "",
+      files:
+        op === "recycle"
+          ? pending.value.map((i) => ({ path: i.path, hash: i.hash }))
+          : [],
+    };
+    rows.value = await invoke<TrashRow[]>("trash", { op, req, id });
+    if (op !== "list") {
+      finishSelection();
+      if (op === "recycle") {
+        modal.value = "";
+        if (removingFolder.value) select("all");
+      }
+      await load();
+      message(
+        op === "restore" ? "已恢复到原位置" : "已移入回收站，可在左侧恢复",
+      );
+    }
+  } catch (e) {
+    trashError.value = String(e);
+    if (op !== "list") await load();
+  } finally {
+    trashBusy.value = false;
+  }
+}
 function message(s: string) {
   notice.value = s;
   clearTimeout(tid);
@@ -209,14 +291,23 @@ function dialog(mode: string, i?: Item) {
   nextTick(() => edit.value?.focus());
 }
 function key(e: KeyboardEvent) {
-  if (e.isComposing || transferring.value) return;
+  if (e.isComposing || transferring.value || trashBusy.value) return;
   if (e.key === "Escape") {
     if (modal.value) modal.value = "";
+    else if (picking.value) finishSelection();
     else if (q.value) q.value = "";
     else win.hide();
     return;
   }
   if (modal.value) return;
+  if (
+    picking.value &&
+    e.key === "Delete" &&
+    !(e.target instanceof HTMLInputElement)
+  ) {
+    askMarked();
+    return;
+  }
   if (e.key === "F5") {
     e.preventDefault();
     load(true);
@@ -228,7 +319,7 @@ function key(e: KeyboardEvent) {
   if (e.target instanceof HTMLButtonElement && e.key === "Enter") return;
   if (e.key === "Enter" && results.value.length) {
     e.preventDefault();
-    act("copy", results.value[Math.max(selected.value, 0)]);
+    tile(results.value[Math.max(selected.value, 0)]);
   }
   if (["ArrowDown", "ArrowUp"].includes(e.key) && results.value.length) {
     e.preventDefault();
@@ -303,6 +394,7 @@ onMounted(async () => {
           :title="d || '未分类'"
           :class="{ on: tab === 'dir:' + d }"
           @click="select('dir:' + d)"
+          @contextmenu.prevent="askFolder(d)"
           :style="{
             paddingLeft: 12 + Math.min(3, d.split('\\').length - 1) * 12 + 'px',
           }"
@@ -310,6 +402,7 @@ onMounted(async () => {
           <Folder /><span>{{ d.split("\\").pop() || "未分类" }}</span>
         </button>
       </div>
+      <button @click="trash('list')" :disabled="busy"><Trash2 />回收站</button>
       <button @click="dialog('batch')" :disabled="busy">
         <PackageOpen />从外部导入
       </button>
@@ -347,18 +440,58 @@ onMounted(async () => {
       <div class="bar">
         <strong>{{ title }}</strong><small>{{ results.length }}</small>
         <div class="space"></div>
-        <button @click="load(true)" title="重新扫描图库 (F5)">
-          <RefreshCw :class="{ spin: busy }" />
-        </button>
-        <button
-          v-if="tab !== 'recent'"
-          @click="alpha = !alpha"
-          title="切换排序"
-        >
-          <component :is="alpha ? ArrowDownAZ : ArrowDownWideNarrow" />{{
-            alpha ? "名称" : "最新"
-          }}
-        </button>
+        <template v-if="picking">
+          <button
+            @click="
+              marked =
+                marked.size === results.length
+                  ? new Set()
+                  : new Set(results.map((i) => i.path))
+            "
+          >
+            {{ marked.size === results.length ? "清空" : "全选" }}
+          </button>
+          <button
+            class="red"
+            :disabled="!marked.size || busy"
+            @click="askMarked"
+          >
+            删除 ({{ marked.size }})
+          </button>
+          <button @click="finishSelection">取消</button>
+        </template>
+        <template v-else>
+          <button
+            v-if="dir"
+            title="删除当前文件夹和所有子目录"
+            @click="askFolder(dir)"
+            :disabled="busy"
+          >
+            <Trash2 />删除文件夹
+          </button>
+          <button
+            v-if="results.length"
+            @click="
+              picking = true;
+              leave();
+            "
+            :disabled="busy"
+          >
+            <CheckSquare />多选
+          </button>
+          <button @click="load(true)" title="重新扫描图库 (F5)">
+            <RefreshCw :class="{ spin: busy }" />
+          </button>
+          <button
+            v-if="tab !== 'recent'"
+            @click="alpha = !alpha"
+            title="切换排序"
+          >
+            <component :is="alpha ? ArrowDownAZ : ArrowDownWideNarrow" />{{
+              alpha ? "名称" : "最新"
+            }}
+          </button>
+        </template>
       </div>
       <div
         class="gallery"
@@ -376,10 +509,13 @@ onMounted(async () => {
           <article
             v-for="(i, k) in results.slice(0, limit)"
             :key="i.path"
-            :class="{ chosen: k === selected }"
-            @click="act('copy', i)"
+            :class="{
+              chosen: k === selected,
+              marked: picking && marked.has(i.path),
+            }"
+            @click="tile(i)"
             @contextmenu.prevent="dialog('tags', i)"
-            @mouseenter="hover(i)"
+            @mouseenter="!picking && hover(i)"
             @mouseleave="leave"
           >
             <img
@@ -388,7 +524,11 @@ onMounted(async () => {
               :alt="i.name"
               draggable="false"
             />
+            <span v-if="picking" class="mark"
+              ><Check v-if="marked.has(i.path)" :size="15"
+            /></span>
             <button
+              v-else
               :class="{ saved: i.fav }"
               @click.stop="act('star', i)"
               @mouseenter="leave"
@@ -491,6 +631,76 @@ onMounted(async () => {
       @working="transferring = $event"
       @changed="transferred"
     />
+    <div
+      v-else-if="modal === 'bin' || modal === 'remove'"
+      class="shade"
+      @mousedown.self="!trashBusy && (modal = '')"
+    >
+      <section class="trashBox" role="dialog" aria-modal="true">
+        <div class="bar">
+          <strong>{{
+            modal === "bin"
+              ? "回收站"
+              : removingFolder
+                ? "删除文件夹？"
+                : "删除表情？"
+          }}</strong>
+          <div class="space"></div>
+          <button :disabled="trashBusy" @click="modal = ''"><X /></button>
+        </div>
+        <template v-if="modal === 'remove'">
+          <p v-if="removingFolder">
+            将「{{ removingFolder }}」及其所有子文件夹移到回收站，共
+            {{ pending.length }} 张表情。包含搜索结果之外的图片。
+          </p>
+          <p v-else>将 {{ pending.length }} 张表情移到回收站。</p>
+          <div class="samples">
+            <img
+              v-for="i in pending.slice(0, 5)"
+              :key="i.path"
+              :src="convertFileSrc(i.path)"
+              :alt="i.name"
+            />
+          </div>
+          <p class="help">
+            只移动当前图库内的文件。可在左侧回收站恢复。云盘客户端可能同步这次移动，WebDAV
+            不会删除远端副本。
+          </p>
+          <div class="actions">
+            <div class="space"></div>
+            <button :disabled="trashBusy" @click="modal = ''">取消</button
+            ><button
+              class="danger"
+              :disabled="trashBusy"
+              @click="trash('recycle')"
+            >
+              {{ trashBusy ? "正在移动…" : "移入回收站" }}
+            </button>
+          </div>
+        </template>
+        <template v-else>
+          <p class="help">
+            按删除批次恢复到原位置。回收站保存在当前图库内，文件仍占用磁盘空间。
+          </p>
+          <div v-for="r in rows" :key="r.id" class="binRow">
+            <div>
+              <b :title="r.label">{{ r.label }}</b
+              ><small
+                >{{ new Date(Number(r.id)).toLocaleString() }} ·
+                {{ r.count }} 张</small
+              >
+            </div>
+            <button :disabled="trashBusy" @click="trash('restore', r.id)">
+              <RotateCcw />恢复
+            </button>
+          </div>
+          <p v-if="!rows.length && !trashError">
+            {{ trashBusy ? "正在读取…" : "回收站是空的" }}
+          </p>
+        </template>
+        <p v-if="trashError" role="alert" class="red">{{ trashError }}</p>
+      </section>
+    </div>
     <div class="shade" v-else-if="modal" @mousedown.self="modal = ''">
       <form @submit.prevent="act(modal, target)">
         <div class="bar">
@@ -511,6 +721,15 @@ onMounted(async () => {
           "
         />
         <div class="actions">
+          <button
+            v-if="target"
+            type="button"
+            class="red"
+            title="删除表情"
+            @click="askRemove([target])"
+          >
+            <Trash2 />删除
+          </button>
           <button v-if="target" type="button" @click="act('file', target)">
             复制原文件
           </button>

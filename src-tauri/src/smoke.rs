@@ -8,10 +8,19 @@ pub fn run(app: &AppHandle) -> R<()> {
     fs::create_dir_all(&dir)?;
     fs::write(dir.join("摸鱼.png"), include_bytes!("../icons/icon.png"))?;
     for name in [
-        "Tencent Files/123/CustomFace",
+        "Tencent Files/123/nt_qq/nt_data/Emoji/personal_emoji/Ori",
         "WeChat Files/demo/FileStorage/CustomEmotion",
     ] {
-        let export = root().join("docs").join(name);
+        let export = if name.starts_with("Tencent") {
+            root().join("drive/qqchat").join(name)
+        } else {
+            root().join("docs").join(name)
+        };
+        if name.starts_with("Tencent") {
+            let thumb = export.parent().unwrap().join("Thumb");
+            fs::create_dir_all(&thumb)?;
+            fs::write(thumb.join("other.png"), include_bytes!("../icons/icon.png"))?;
+        }
         fs::create_dir_all(&export)?;
         fs::write(export.join("demo.dat"), include_bytes!("../icons/icon.png"))?;
         let color = if name.starts_with("Tencent") { 32 } else { 96 };
@@ -37,7 +46,7 @@ pub fn run(app: &AppHandle) -> R<()> {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(3));
         let _ = win.eval(include_str!("check.js"));
-        std::thread::sleep(std::time::Duration::from_secs(35));
+        std::thread::sleep(std::time::Duration::from_secs(75));
         handle.exit(2);
     });
     Ok(())

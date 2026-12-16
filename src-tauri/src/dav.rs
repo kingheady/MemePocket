@@ -322,6 +322,7 @@ fn sync(
         e.paths.insert(rel);
     }
     validate(&local)?;
+    let exclusions = crate::trash::exclusions(&root)?;
     let outgoing = combine(&local, &remote, &base);
     validate(&outgoing)?;
     for (n, (h, _)) in outgoing.iter().enumerate() {
@@ -338,6 +339,9 @@ fn sync(
         }
         let mut blob = None;
         for remote_path in &remote[h].paths {
+            if exclusions.contains(&(remote_path.to_lowercase(), h.clone())) {
+                continue;
+            }
             let mut p = remote_path.clone();
             if let Some((stem, ext)) = p.rsplit_once('.') {
                 if let Some((orig, num)) = stem.rsplit_once(&format!("~{}-", &h[..8])) {

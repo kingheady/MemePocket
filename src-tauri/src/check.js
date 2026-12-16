@@ -108,6 +108,49 @@
     await click("多端同步");
     if (!document.querySelector('input[aria-label="WebDAV 地址"]'))
       throw Error("DAV form");
+    document.querySelector(".transfer .top button").click();
+    await new Promise((r) => setTimeout(r, 100));
+    await click("全部表情");
+    const restore = async () => {
+      await wait(
+        () =>
+          !document.querySelector(".trashBox") &&
+          !document.querySelector(".spin"),
+        "deleted",
+      );
+      await click("回收站");
+      await wait(() => document.querySelector(".binRow"), "recycle entry");
+      await click("恢复");
+      await wait(
+        () =>
+          !document.querySelector(".binRow") &&
+          !document.querySelector(".spin"),
+        "restore",
+      );
+      document.querySelector(".trashBox .bar button").click();
+      await new Promise((r) => setTimeout(r, 140));
+      if ((await api("library", { refresh: false })).items.length !== 4)
+        throw Error("restore count");
+    };
+    await click("多选");
+    document.querySelectorAll("article")[0].click();
+    document.querySelectorAll("article")[1].click();
+    await new Promise((r) => setTimeout(r, 120));
+    await click("删除 (2)");
+    await click("移入回收站");
+    await restore();
+    await click("工作");
+    await click("删除文件夹");
+    await click("移入回收站");
+    await restore();
+    document
+      .querySelector("article")
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 120));
+    await click("删除");
+    await click("移入回收站");
+    await restore();
+    message += " single, batch and folder recycle/restore,";
     message += " QQ, WeChat, Telegram and WebDAV forms,";
     message +=
       " image, IPC, folder, duplicate import, SQLite star, tag merge, hotkey=" +

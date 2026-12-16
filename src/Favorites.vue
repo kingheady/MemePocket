@@ -232,6 +232,14 @@ onUnmounted(() => {
       <span class="muted" v-else>{{
         working ? "读取中…" : "没有发现本机账号的表情目录"
       }}</span>
+      <button
+        class="outlineBtn"
+        @click="find()"
+        title="重新查找账号"
+        aria-label="重新查找账号"
+      >
+        <RefreshCw />
+      </button>
       <button class="outlineBtn" @click="find(true)" title="选择客户端账号目录">
         <FolderOpen />定位账号
       </button>

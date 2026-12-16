@@ -8,6 +8,7 @@ mod signature;
 #[cfg(feature = "smoke")]
 mod smoke;
 mod transfer;
+mod trash;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -405,6 +406,7 @@ fn main() {
             library,
             action,
             hotkey,
+            trash::trash,
             transfer::transfer,
             transfer::sources,
             transfer::favorites::accounts,
