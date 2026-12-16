@@ -532,6 +532,8 @@ mod tests {
     }
 }
 
+#[path = "favorites.rs"]
+pub mod favorites;
 #[cfg(test)]
 #[path = "telegram_tests.rs"]
 mod telegram_tests;

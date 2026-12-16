@@ -1,12 +1,13 @@
 [package]
 name = "memepocket"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 
 [build-dependencies]
 tauri-build = "2"
 
 [dependencies]
+base64="0.22"
 serde_json="1"
 reqwest={version="0.12",default-features=false,features=["blocking","json","native-tls"]}
 zip={version="2",default-features=false,features=["deflate"]}
@@ -28,6 +29,7 @@ custom-protocol=["tauri/custom-protocol"]
 [profile.release]
 opt-level = 1
 strip = true
+
 
 
 

@@ -12,6 +12,12 @@ import {
   TriangleAlert,
   Download,
 } from "lucide-vue-next";
+import Favorites from "./Favorites.vue";
+const active = ref(false);
+function pending(v: boolean) {
+  active.value = v;
+  emit("working", v);
+}
 const props = defineProps<{ sync: boolean; root: string }>();
 const emit = defineEmits<{
   close: [];
@@ -46,7 +52,10 @@ onMounted(async () => {
 });
 onUnmounted(() => off?.());
 async function find() {
-  if (props.sync) return;
+  if (props.sync || source.value !== "Telegram") {
+    paths.value = [];
+    return;
+  }
   const from = source.value;
   paths.value = [];
   chosen.value = "";
@@ -70,7 +79,7 @@ watch(
   { immediate: true },
 );
 function close() {
-  if (!running.value) emit("close");
+  if (!running.value && !active.value) emit("close");
 }
 async function start(mode: string) {
   if (running.value) return;
@@ -126,15 +135,21 @@ async function start(mode: string) {
   <div class="shade" @mousedown.self="close">
     <section
       class="transfer"
+      :class="{ client: !sync && source !== 'Telegram' }"
       role="dialog"
       aria-modal="true"
-      :aria-label="sync ? '多端同步' : '批量导入'"
+      :aria-label="sync ? '多端同步' : '从外部导入'"
     >
       <div class="top">
-        <strong>{{ sync ? "多端同步" : "批量导入" }}</strong
-        ><button title="关闭" @click="close" :disabled="running"><X /></button>
+        <strong>{{ sync ? "多端同步" : "从外部导入" }}</strong><button
+          title="关闭"
+          @click="close"
+          :disabled="running"
+        >
+          <X />
+        </button>
       </div>
-      <fieldset :disabled="running">
+      <fieldset :disabled="running || active">
         <template v-if="sync">
           <h4><Cloud /> WebDAV</h4>
           <p>
@@ -209,7 +224,14 @@ async function start(mode: string) {
               <Download />导入贴纸包
             </button>
           </template>
-          <template v-if="paths.length">
+          <Favorites
+            v-if="source !== 'Telegram'"
+            :key="source"
+            :source="source"
+            @working="pending"
+            @changed="(folder) => emit('changed', folder)"
+          />
+          <template v-if="source === 'Telegram' && paths.length">
             <h4>
               {{ source === "Telegram" ? "上次使用的目录" : "本机表情目录" }}
             </h4>
@@ -217,19 +239,13 @@ async function start(mode: string) {
               <option v-for="p in paths" :value="p">{{ p }}</option>
             </select>
             <button class="primary wide" @click="start('quick')">
-              <Download />一键导入到「{{ source }}」
+              <Download />导入表情口袋
             </button>
-          </template>
-          <template v-else-if="source !== 'Telegram'">
-            <h4>从{{ source }}导入</h4>
-            <p>
-              没有找到可直接读取的表情目录。请选择已导出的图片文件夹，成功后下次可一键导入。
-            </p>
           </template>
           <div class="rule"></div>
           <div class="line">
             <button class="plain wide" @click="start('folder')">
-              <FolderOpen />选择文件夹</button
+              <FolderOpen />选择图片目录</button
             ><button class="plain wide" @click="start('zip')">
               <FileArchive />选择 ZIP
             </button>
@@ -237,7 +253,7 @@ async function start(mode: string) {
           <p>
             递归读取所选目录中的图片，按内容去重并归入「{{
               source
-            }}」。仅选择表情专用目录。不会读取聊天数据库或解密缓存。
+            }}」分类。仅选择表情专用目录。不会读取聊天数据库或解密缓存。
           </p>
         </template>
       </fieldset>
@@ -255,6 +271,9 @@ async function start(mode: string) {
   </div>
 </template>
 <style scoped>
+.transfer.client {
+  width: min(520px, 94vw);
+}
 .transfer {
   background: white;
   padding: 22px 24px;

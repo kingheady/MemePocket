@@ -406,7 +406,13 @@ fn main() {
             action,
             hotkey,
             transfer::transfer,
-            transfer::sources
+            transfer::sources,
+            transfer::favorites::accounts,
+            transfer::favorites::panel_image,
+            transfer::favorites::discover_favorites,
+            transfer::favorites::favorite_thumb,
+            transfer::favorites::commit_favorites,
+            transfer::favorites::clear_favorites
         ])
         .on_window_event(|w, e| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {

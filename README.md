@@ -2,7 +2,7 @@
 
 Windows 上的表情包选择器。按 Ctrl + Alt + M，输入「不想上班」，按 Enter 复制第一张结果，在聊天框中粘贴。
 
-[下载 Windows x64 版](https://github.com/kingheady/MemePocket/releases/latest/download/MemePocket-v0.3.0-windows-x64.zip) · [架构与同步说明](ARCHITECTURE.md) · [旧版 v0.1.0](https://github.com/kingheady/MemePocket/releases/tag/v0.1.0)
+[下载 Windows x64 版](https://github.com/kingheady/MemePocket/releases/latest/download/MemePocket-v0.4.0-windows-x64.zip) · [架构与同步说明](ARCHITECTURE.md) · [旧版 v0.1.0](https://github.com/kingheady/MemePocket/releases/tag/v0.1.0)
 
 ## 开始使用
 
@@ -23,17 +23,27 @@ Windows 上的表情包选择器。按 Ctrl + Alt + M，输入「不想上班」
 
 窗口关闭时驻留托盘。单击托盘图标或再次运行程序可打开已有实例，右键托盘菜单退出。
 
-## 批量导入
+## 从 QQ、微信收藏到表情口袋
 
-从左侧「批量导入」选择来源。导入会复制图片，原目录保持不变。请只选择专门存放表情的目录，程序会递归检查其中的文件。
+本功能只把图片复制到当前图库。它不会向任何人发送消息，不会往 QQ 或微信里添加表情，也不会改动客户端里的收藏。
 
-| 来源 | 操作 | 限制 |
-| --- | --- | --- |
-| QQ、微信 | 选择识别到的候选目录并点「一键导入」，或第一次手动指定导出文件夹。成功后记住这个目录。 | 只支持能直接读取的图片。客户端版本、账号目录和存储位置会影响识别。不会解密缓存、读取聊天数据库或从账号拉取云端收藏。 |
-| Telegram | 粘贴 t.me/addstickers/… 或 t.me/addemoji/… 链接，输入自己的 Bot Token，点击「导入贴纸包」。 | 使用 [Telegram Bot API](https://core.telegram.org/bots/api#getstickerset)。动态和视频贴纸仅取静态缩略图，缺少预览的项目会跳过。 |
-| 三种来源通用 | 选择文件夹或 ZIP。Telegram Desktop 导出后请只选 stickers 子目录。 | 无须令牌。支持可识别的无后缀图片，无法解码、超限或加密的文件会跳过。 |
+1. 点左侧「从外部导入」，选择 QQ 或微信。从下拉框选择脱敏显示的本机账号。数据目录在其他磁盘时点「定位账号」，选择账号目录或自定义表情目录。
+2. 点「读取表情」。检查缩略图、已有数量和不可读数量。来源内重复图片只展示一次，图库里已有的图片会标为「已有」。默认选中所有新增图片，点「清空」后也可逐张选，支持翻页。
+3. 点「导入表情口袋」。导入结果保存在当前图库的 QQ 或微信分类中。再次读取会跳过图库里已有的内容，按图片 SHA-256 判断，不依赖文件名。
 
-导入后在 QQ、微信、Telegram 文件夹中查看，在线贴纸包按短名分组。相同目标文件夹内按内容去重。每张图片最多 32 MiB，单批处理上限 1 GiB，目录和压缩包建议控制在一万项内。中断时已落盘的图片会保留，可重复导入。
+**读取范围**　只识别本机可直接读取的自定义表情文件和部分微信缓存。能识别账号目录不代表能得到完整的收藏列表。未下载到本地、只存储在数据库中或加密的表情无法直接提取。缓存内容也可能与客户端收藏页不同，请核对预览再导入。
+
+### 没有找到原图时
+
+- **原图**　在对应的 QQ 或微信导入面板中拖入图片文件，或者从客户端复制原图后按 Ctrl + V。支持一次粘贴多个图片文件。文件形式的 GIF 保留原始动画；客户端只提供位图时得到静态 PNG。新一次粘贴会替换未导入的预览。
+- **收藏面板截图**　在客户端打开收藏页，使用 Windows 截图工具只截紧贴网格的部分，排除昵称、聊天内容和工具栏。在表情口袋点「粘贴截图切图」，调整行数、列数和内缩百分比，点「切图预览」，取消空白格的选择后导入。切图只保存静态画面，无法还原原图、动画或透明背景。
+- **已导出的目录或 ZIP**　底部的「选择图片目录」和「选择 ZIP」会直接批量复制可读图片，跳过目标分类中已有的内容。只选表情专用目录。此路径不经过收藏勾选界面。
+
+### Telegram
+
+「从外部导入 → Telegram」支持 t.me/addstickers/…、t.me/addemoji/… 和贴纸包短名。输入自己的 Bot Token 后点「导入贴纸包」。仅向 [Telegram Bot API](https://core.telegram.org/bots/api#getstickerset) 请求内容，动态贴纸仅获取静态预览。也可以手动选择 Telegram Desktop 导出的 stickers 目录或 ZIP，无须令牌。
+
+单张图片上限 32 MiB，每批最多处理 1 GiB。目录或 ZIP 单次建议不超过一万项。截图切图单次最多 12 行、12 列。表情导入期间不会主动上传图片。若图库本身位于云盘目录，已配置的云盘软件会按其设置同步文件。
 
 ## 多设备同步
 
@@ -69,6 +79,7 @@ cargo build --release --locked
 发布普通构建的 src-tauri/target/release/memepocket.exe。smoke 是临时图库测试，运行后自动退出，不能用测试程序替代普通构建。若要单独运行前端开发服务器，先 npm run dev，再在 src-tauri 运行 cargo run --no-default-features。
 
 交互参考 [OhMyMeme](https://github.com/OhMyMeme/OhMyMeme) 的快捷呼出、悬停预览和点击复制流程。界面与实现独立编写。
+
 
 
 

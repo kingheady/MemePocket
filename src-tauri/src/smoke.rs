@@ -14,6 +14,16 @@ pub fn run(app: &AppHandle) -> R<()> {
         let export = root().join("docs").join(name);
         fs::create_dir_all(&export)?;
         fs::write(export.join("demo.dat"), include_bytes!("../icons/icon.png"))?;
+        let color = if name.starts_with("Tencent") { 32 } else { 96 };
+        let img = image::RgbaImage::from_pixel(32, 32, image::Rgba([color, 128, 240, 255]));
+        img.save_with_format(export.join("new.dat"), image::ImageFormat::Png)?;
+        img.save_with_format(export.join("duplicate.png"), image::ImageFormat::Png)?;
+        fs::write(export.join("encrypted.dat"), b"not a plain image")?;
+        fs::create_dir_all(export.join("Thumb"))?;
+        fs::write(
+            export.join("Thumb/small.png"),
+            include_bytes!("../icons/icon.png"),
+        )?;
         fs::write(export.join("cache.db"), b"ignored")?;
     }
     let handle = app.clone();
@@ -27,7 +37,7 @@ pub fn run(app: &AppHandle) -> R<()> {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(3));
         let _ = win.eval(include_str!("check.js"));
-        std::thread::sleep(std::time::Duration::from_secs(15));
+        std::thread::sleep(std::time::Duration::from_secs(35));
         handle.exit(2);
     });
     Ok(())

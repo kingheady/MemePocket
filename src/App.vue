@@ -255,7 +255,11 @@ onMounted(async () => {
     }
   });
   win.onDragDropEvent(({ payload: p }) => {
-    drag.value = p.type === "over" || p.type === "enter";
+    drag.value = !modal.value && (p.type === "over" || p.type === "enter");
+    if (p.type === "drop" && modal.value === "batch")
+      window.dispatchEvent(
+        new CustomEvent("favorite-drop", { detail: p.paths }),
+      );
     if (p.type === "drop" && !modal.value) act("import", undefined, p.paths);
   });
   search.value?.focus();
@@ -307,7 +311,7 @@ onMounted(async () => {
         </button>
       </div>
       <button @click="dialog('batch')" :disabled="busy">
-        <PackageOpen />批量导入
+        <PackageOpen />从外部导入
       </button>
       <button @click="dialog('sync')" :disabled="busy">
         <Cloud />多端同步
