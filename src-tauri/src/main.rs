@@ -2,9 +2,12 @@
     not(any(debug_assertions, feature = "smoke")),
     windows_subsystem = "windows"
 )]
+mod dav;
 mod merge;
+mod signature;
 #[cfg(feature = "smoke")]
 mod smoke;
+mod transfer;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -74,6 +77,10 @@ fn read_tags(root: &Path, h: &str) -> R<String> {
     if !p.try_exists()? {
         return Ok(String::new());
     }
+    inside(root, &p)?;
+    if p.metadata()?.len() > 65536 {
+        return Err("标签文件过大".into());
+    }
     Ok(fs::read_to_string(p)?
         .trim_start_matches('\u{feff}')
         .to_owned())
@@ -121,6 +128,9 @@ fn current(c: &Connection, app: &AppHandle) -> R<PathBuf> {
 }
 fn scan(app: &AppHandle, refresh: bool) -> R<Library> {
     let _lock = LOCK.lock().map_err(|_| "图库繁忙")?;
+    scan_locked(app, refresh)
+}
+fn scan_locked(app: &AppHandle, refresh: bool) -> R<Library> {
     let mut c = db(app)?;
     let root = current(&c, app)?;
     if !root.is_dir() {
@@ -391,7 +401,13 @@ fn main() {
             wake(app, false)
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![library, action, hotkey])
+        .invoke_handler(tauri::generate_handler![
+            library,
+            action,
+            hotkey,
+            transfer::transfer,
+            transfer::sources
+        ])
         .on_window_event(|w, e| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
@@ -412,12 +428,12 @@ fn main() {
             }
             #[cfg(feature = "smoke")]
             smoke::run(app.handle()).unwrap();
-            let open = MenuItem::with_id(app, "open", "打开拾梗", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "退出拾梗", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", "打开表情口袋", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "退出表情口袋", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("拾梗")
+                .tooltip("表情口袋")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| {
@@ -441,5 +457,5 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("无法启动拾梗");
+        .expect("无法启动表情口袋");
 }

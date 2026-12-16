@@ -24,6 +24,27 @@
       )
     )
       throw Error(JSON.stringify(v));
+    for(const source of ["QQ","微信"]){
+      const opts = await api("sources",{source});
+      if(opts.length!==1)throw Error("candidate "+source);
+      const a={mode:"quick",source,pick:opts[0]};
+      const r=await api("transfer",{a});
+      if(r.added!==1||r.failed!==0)throw Error(JSON.stringify(r));
+      if((await api("transfer",{a})).skipped!==1)throw Error("duplicate");
+    }
+    const click = async text => {
+      const b=Array.from(document.querySelectorAll("button")).find(el=>el.textContent.trim()===text);
+      if(!b||b.disabled)throw Error("missing "+text);
+      b.click();await new Promise(ok=>setTimeout(ok,180));
+    };
+    await click("批量导入");
+    await click("Telegram");
+    if(!document.querySelector('input[aria-label="贴纸包链接"]'))throw Error("TG form");
+    document.querySelector(".transfer .top button").click();
+    await new Promise(ok=>setTimeout(ok,100));
+    await click("多端同步");
+    if(!document.querySelector('input[aria-label="WebDAV 地址"]'))throw Error("DAV form");
+    message+=" QQ, WeChat, Telegram and WebDAV forms,";
     message +=
       " image, IPC, folder, duplicate import, SQLite star, tag merge, hotkey=" +
       (await api("hotkey"));
@@ -32,3 +53,4 @@
   }
   await api("plugin:event|emit", { event: "check-result", payload: message });
 })();
+

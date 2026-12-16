@@ -18,8 +18,10 @@ import {
   ArrowDownWideNarrow,
   ChevronDown,
   Upload,
-  Smile,
+  Cloud,
+  PackageOpen,
 } from "lucide-vue-next";
+import Transfer from "./Transfer.vue";
 import { score } from "./search";
 type Item = {
   path: string;
@@ -47,6 +49,11 @@ const tab = ref("all"),
   error = ref(""),
   notice = ref(""),
   hot = ref("Ctrl+Alt+M");
+const transferring = ref(false);
+async function transferred(folder: string) {
+  await load();
+  if (folder) select("dir:" + folder);
+}
 const modal = ref(""),
   target = ref<Item>(),
   input = ref(""),
@@ -202,7 +209,7 @@ function dialog(mode: string, i?: Item) {
   nextTick(() => edit.value?.focus());
 }
 function key(e: KeyboardEvent) {
-  if (e.isComposing) return;
+  if (e.isComposing || transferring.value) return;
   if (e.key === "Escape") {
     if (modal.value) modal.value = "";
     else if (q.value) q.value = "";
@@ -260,7 +267,19 @@ onMounted(async () => {
   <div class="frame" @contextmenu.prevent>
     <aside>
       <div class="brand" data-tauri-drag-region>
-        <Smile :size="27" :stroke-width="2.3" />拾梗
+        <svg width="30" height="30" viewBox="0 0 32 32">
+          <path
+            d="M3 13 5 3l8 5h6l8-5 2 10v9q-13 14-26 0Z"
+            fill="currentColor"
+          />
+          <path
+            d="M10 14v3m12-3v3M12 21q4 4 8 0"
+            stroke="white"
+            stroke-linecap="round"
+            stroke-width="2.5"
+            fill="none"
+          /></svg
+        >表情口袋
       </div>
       <button
         v-for="n in nav"
@@ -287,6 +306,12 @@ onMounted(async () => {
           <Folder /><span>{{ d.split("\\").pop() || "未分类" }}</span>
         </button>
       </div>
+      <button @click="dialog('batch')" :disabled="busy">
+        <PackageOpen />批量导入
+      </button>
+      <button @click="dialog('sync')" :disabled="busy">
+        <Cloud />多端同步
+      </button>
       <button
         class="root"
         :title="lib.root + ' · 切换图库'"
@@ -316,8 +341,7 @@ onMounted(async () => {
         <button class="primary" @click="act('import')"><Plus />导入</button>
       </div>
       <div class="bar">
-        <strong>{{ title }}</strong
-        ><small>{{ results.length }}</small>
+        <strong>{{ title }}</strong><small>{{ results.length }}</small>
         <div class="space"></div>
         <button @click="load(true)" title="重新扫描图库 (F5)">
           <RefreshCw :class="{ spin: busy }" />
@@ -446,8 +470,7 @@ onMounted(async () => {
             : !hot
               ? "快捷键不可用，可从托盘或再次运行打开"
               : "单击复制 · 右键编辑标签")
-        }}</span
-        ><kbd v-if="hot">{{ hot.split("+").join(" + ") }}</kbd>
+        }}</span><kbd v-if="hot">{{ hot.split("+").join(" + ") }}</kbd>
       </footer>
     </main>
     <div class="zoom" v-if="preview">
@@ -456,7 +479,15 @@ onMounted(async () => {
     <div v-if="drag" class="drop">
       <Upload />松开导入到{{ dir || "图库根目录" }}
     </div>
-    <div class="shade" v-if="modal" @mousedown.self="modal = ''">
+    <Transfer
+      v-if="modal === 'sync' || modal === 'batch'"
+      :sync="modal === 'sync'"
+      :root="lib.root"
+      @close="modal = ''"
+      @working="transferring = $event"
+      @changed="transferred"
+    />
+    <div class="shade" v-else-if="modal" @mousedown.self="modal = ''">
       <form @submit.prevent="act(modal, target)">
         <div class="bar">
           <strong>{{ target ? "编辑标签" : "新建文件夹" }}</strong>

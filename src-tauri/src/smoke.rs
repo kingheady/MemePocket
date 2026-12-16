@@ -7,6 +7,15 @@ pub fn run(app: &AppHandle) -> R<()> {
     let dir = root().join("图库");
     fs::create_dir_all(&dir)?;
     fs::write(dir.join("摸鱼.png"), include_bytes!("../icons/icon.png"))?;
+    for name in [
+        "Tencent Files/123/CustomFace",
+        "WeChat Files/demo/FileStorage/CustomEmotion",
+    ] {
+        let export = root().join("docs").join(name);
+        fs::create_dir_all(&export)?;
+        fs::write(export.join("demo.dat"), include_bytes!("../icons/icon.png"))?;
+        fs::write(export.join("cache.db"), b"ignored")?;
+    }
     let handle = app.clone();
     app.listen("check-result", move |e| {
         println!("CHECK {}", e.payload());
