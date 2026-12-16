@@ -7,3 +7,9 @@ src-tauri/gen/
 .memepocket/
 .env*
 
+
+*.apk
+*.p12
+*.jks
+*.keystore
+keypass

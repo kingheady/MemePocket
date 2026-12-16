@@ -1,6 +1,6 @@
 {
   "productName": "MemePocket",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "identifier": "app.memepocket.desktop",
   "build": {
     "frontendDist": "../dist",

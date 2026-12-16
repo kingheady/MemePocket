@@ -1,0 +1,8 @@
+{
+  "name": "pocket-link",
+  "version": "0.6.0",
+  "main": "main.cjs",
+  "devDependencies": {
+    "electron": "45.7.0"
+  }
+}

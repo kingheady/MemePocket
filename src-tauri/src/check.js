@@ -32,7 +32,6 @@
       b.click();
       await new Promise((ok) => setTimeout(ok, 180));
     };
-    await click("从外部导入");
     const wait = async (pred, label) => {
       for (let n = 0; n < 15; n++) {
         if (pred()) return;
@@ -42,6 +41,25 @@
         label + " " + document.querySelector(".favorites")?.innerText,
       );
     };
+    await click("手机互连");
+    await wait(() => document.querySelector(".trashBox"), "phone dialog");
+    if (document.querySelector(".trashBox select")) {
+      await click("生成配对码");
+      await wait(
+        () =>
+          document.querySelector(".trashBox").innerText.includes("结束互连"),
+        "pair code",
+      );
+      await click("结束互连并刷新图库");
+      message += " mobile pairing,";
+    } else document.querySelector(".trashBox .bar button").click();
+    await wait(
+      () =>
+        !document.querySelector(".trashBox") &&
+        !document.querySelector(".spin"),
+      "phone close",
+    );
+    await click("从外部导入");
     for (const source of ["QQ", "微信"]) {
       if (source !== "QQ") await click(source);
       await wait(

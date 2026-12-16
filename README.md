@@ -1,10 +1,21 @@
 # 表情口袋 · MemePocket
 
-Windows 上的表情包选择器。按 Ctrl + Alt + M，输入「不想上班」，按 Enter 复制第一张结果，在聊天框中粘贴。
+Windows 和 Android 表情管理器。电脑上按 Ctrl + Alt + M，输入「不想上班」，按 Enter 复制第一张结果，在聊天框中粘贴。
 
-[下载 Windows x64 版](https://github.com/kingheady/MemePocket/releases/latest/download/MemePocket-v0.5.1-windows-x64.zip) · [架构与同步说明](ARCHITECTURE.md) · [旧版 v0.1.0](https://github.com/kingheady/MemePocket/releases/tag/v0.1.0)
+[下载 Windows x64 版](https://github.com/kingheady/MemePocket/releases/latest/download/MemePocket-v0.6.0-windows-x64.zip) · [架构与同步说明](ARCHITECTURE.md) · [旧版 v0.1.0](https://github.com/kingheady/MemePocket/releases/tag/v0.1.0)
 
-## 开始使用
+[下载 Android 8.0 及以上版](https://github.com/kingheady/MemePocket/releases/download/v0.6.0/MemePocket-v0.6.0-android.apk)
+
+## 手机与电脑互连
+
+1. 完整解压 Windows 包，保留 Link 文件夹。手机安装 APK，两端连上同一可信局域网。
+2. 电脑打开「手机互连」，选 Wi-Fi 对应的 IPv4 地址，点击「生成配对码」。如果 Windows 防火墙询问，仅在可信专用网络允许连接。
+3. 手机底部点「互连电脑」，输入电脑显示的地址（含端口）和 16 位配对码，点「同步」。等待结果后在电脑点「结束互连并刷新图库」。配对窗口有效期 10 分钟，仅向自己的设备提供配对码。
+4. 手机点「导入图片」可从系统选择器多选。顶部按文件名搜索或切换文件夹，轻点表情分享，长按预览。手机图库存放在应用私有目录，卸载前请先同步备份。
+
+互连按图片内容双向补齐，保留新图片的相对目录，不联动重命名、标签、收藏或删除。另一端仍有副本时，已删除的图片可能被重新补回。支持单张不超过 8 MiB 的 PNG、JPEG、GIF、WebP，手机像素上限为 3200 万。无需 WebDAV。传输中断后可重新配对继续。暂未提供 iOS 版。
+
+## Windows 开始使用
 
 1. 从托盘退出旧版，完整解压 ZIP 后运行 MemePocket.exe，保留同目录的 WebView2Loader.dll。适用于安装了 WebView2 Runtime 的 Windows 10 / 11 x64。发布文件未签名。
 2. 首次启动会读取旧版保存的图库路径，默认使用系统图片目录下的 MemePocket。也可以点击左下角的图库名切换目录，原文件不会被移动。
@@ -66,7 +77,7 @@ Windows 上的表情包选择器。按 Ctrl + Alt + M，输入「不想上班」
 
 **同步是双向增量合并。** 处理图片、图片所在的目录、标签和收藏。最近使用和空目录不传输。WebDAV 不传播文件删除。在应用外移动或重命名后，旧路径可能重新出现。同名异图分别保留。发生并发写入冲突后，请再点一次同步。
 
-应用只保存服务器地址和账号，密码和 Bot Token 只在当前弹窗中使用。WebDAV 服务端能读取图片及清单内容，请使用可信服务。没有后台自动上传，也没有原生手机端。
+应用只保存服务器地址和账号，密码和 Bot Token 只在当前弹窗中使用。WebDAV 服务端能读取图片及清单内容，请使用可信服务。没有后台自动上传，安卓端使用独立的局域网互连功能。
 
 ### 已有云盘客户端
 
@@ -94,3 +105,8 @@ cargo build --release --locked
 
 
 
+
+### 互连组件与安卓端
+
+- 将 Electron 45.7.0 Windows x64 发行包解压至主程序旁的 Link，重命名 electron.exe 为 PocketLink.exe，将 link 中的运行文件放到 Link/resources/app 下。运行 node link/test.cjs 验证互连协议。运行桌面 smoke 测试前也要把 Link 放到测试可执行文件旁。
+- 使用 JDK 11、Android SDK Platform 34、Build Tools 34.0.0 和 PowerShell 7。准备自己的签名密钥和密码文件，然后运行 ./mobile/build.ps1 -Sdk <SDK目录> -Keystore <签名文件> -PasswordFile <密码文件>。不要提交签名文件和密码。

@@ -19,6 +19,7 @@ import {
   ChevronDown,
   Upload,
   Cloud,
+  Smartphone,
   PackageOpen,
   Trash2,
   CheckSquare,
@@ -205,6 +206,48 @@ async function trash(op: "list" | "recycle" | "restore" | "purge", id = "") {
     trashBusy.value = false;
   }
 }
+const linking = ref(false);
+const phoneIP = ref(""),
+  addresses = ref<string[]>([]),
+  pairInfo = ref(""),
+  pairError = ref("");
+let pairTimer = 0;
+async function linkPhone(op = "open") {
+  if (linking.value || busy.value) return;
+  linking.value = true;
+  error.value = "";
+  pairError.value = "";
+  try {
+    const result = await invoke<{
+      addresses: string[];
+      address: string;
+      code: string;
+    } | null>("mobile_link", {
+      op,
+      ip: phoneIP.value,
+      library: lib.value.root,
+    });
+    if (op === "open" && result) {
+      addresses.value = result.addresses;
+      phoneIP.value = addresses.value[0] || "";
+      modal.value = "phone";
+    } else if (op === "pair" && result) {
+      pairInfo.value =
+        result.address + " · " + result.code.match(/.{4}/g)?.join(" ");
+      pairTimer = window.setTimeout(() => linkPhone("stop"), 600000);
+    } else {
+      clearTimeout(pairTimer);
+      pairInfo.value = "";
+      if (modal.value === "phone") modal.value = "";
+      await load(true);
+    }
+  } catch (e) {
+    if (modal.value === "phone") pairError.value = String(e);
+    else error.value = String(e);
+  } finally {
+    linking.value = false;
+  }
+}
 function message(s: string) {
   notice.value = s;
   clearTimeout(tid);
@@ -316,6 +359,10 @@ function dialog(mode: string, i?: Item) {
 function key(e: KeyboardEvent) {
   if (e.isComposing || transferring.value || trashBusy.value) return;
   if (e.key === "Escape") {
+    if (modal.value === "phone") {
+      linkPhone("stop");
+      return;
+    }
     if (modal.value === "bin" && purging.value) {
       purging.value = undefined;
       trashError.value = "";
@@ -428,6 +475,9 @@ onMounted(async () => {
           <Folder /><span>{{ d.split("\\").pop() || "未分类" }}</span>
         </button>
       </div>
+      <button :disabled="busy || linking" @click="linkPhone()">
+        <Smartphone />{{ linking ? "互连窗口已打开" : "手机互连" }}
+      </button>
       <button @click="trash('list')" :disabled="busy"><Trash2 />回收站</button>
       <button @click="dialog('batch')" :disabled="busy">
         <PackageOpen />从外部导入
@@ -649,8 +699,46 @@ onMounted(async () => {
     <div v-if="drag" class="drop">
       <Upload />松开导入到{{ dir || "图库根目录" }}
     </div>
+    <div class="shade" v-if="modal === 'phone'">
+      <section class="trashBox" role="dialog" aria-modal="true">
+        <div class="bar">
+          <strong>手机互连</strong>
+          <div class="space"></div>
+          <button :disabled="linking" @click="linkPhone('stop')"><X /></button>
+        </div>
+        <template v-if="!pairInfo">
+          <p>
+            连接同一个可信 Wi-Fi。持有配对码的设备可以读取和添加当前图库的图片。
+          </p>
+          <p class="help">{{ lib.root }}</p>
+          <select v-if="addresses.length" v-model="phoneIP">
+            <option v-for="ip in addresses" :key="ip">{{ ip }}</option>
+          </select>
+          <p v-else>未检测到局域网，请连接 Wi-Fi 后重试。</p>
+          <button
+            class="primary"
+            :disabled="linking || !phoneIP"
+            @click="linkPhone('pair')"
+          >
+            生成配对码
+          </button>
+        </template>
+        <template v-else
+          ><p>在手机端点击「互连电脑」，输入地址和配对码。10 分钟内有效。</p>
+          <p style="font: bold 18px monospace">{{ pairInfo }}</p>
+          <button
+            class="primary"
+            :disabled="linking"
+            @click="linkPhone('stop')"
+          >
+            结束互连并刷新图库
+          </button></template
+        >
+        <p v-if="pairError" class="red">{{ pairError }}</p>
+      </section>
+    </div>
     <Transfer
-      v-if="modal === 'sync' || modal === 'batch'"
+      v-else-if="modal === 'sync' || modal === 'batch'"
       :sync="modal === 'sync'"
       :root="lib.root"
       @close="modal = ''"

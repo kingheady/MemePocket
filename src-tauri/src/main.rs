@@ -412,6 +412,7 @@ fn main() {
             library,
             action,
             hotkey,
+            mobile_link,
             trash::trash,
             transfer::transfer,
             transfer::sources,
@@ -472,4 +473,78 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("无法启动表情口袋");
+}
+
+static PHONE: Mutex<Option<std::process::Child>> = Mutex::new(None);
+#[tauri::command]
+async fn mobile_link(
+    app: AppHandle,
+    op: String,
+    ip: String,
+    library: String,
+) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let run = || -> R<serde_json::Value> {
+            use std::{
+                io::BufRead,
+                os::windows::process::CommandExt,
+                process::{Command, Stdio},
+            };
+            let mut child = PHONE.lock().map_err(|_| "互连忙碌")?;
+            if op == "stop" {
+                if let Some(mut p) = child.take() {
+                    drop(p.stdin.take());
+                    p.wait()?;
+                }
+                return Ok(serde_json::Value::Null);
+            }
+            let root = current(&db(&app)?, &app)?;
+            if text(&root) != library {
+                return Err("图库已切换，请刷新".into());
+            }
+            let dir = std::env::current_exe()?.parent().unwrap().join("Link");
+            let exe = dir.join("PocketLink.exe");
+            if !exe.is_file() {
+                return Err("请完整解压 Windows 版，保留 Link 文件夹".into());
+            }
+            let mut bridge = Command::new(&exe);
+            bridge
+                .creation_flags(0x08000000)
+                .env("ELECTRON_RUN_AS_NODE", "1")
+                .arg(dir.join("resources/app/bridge.cjs"))
+                .arg(&root);
+            if op == "open" {
+                #[cfg(not(feature = "smoke"))]
+                if Command::new(&exe)
+                    .arg("--library")
+                    .arg(&root)
+                    .status()
+                    .is_ok_and(|s| s.success())
+                {
+                    return Ok(serde_json::Value::Null);
+                }
+                let result = bridge.output()?;
+                return Ok(serde_json::from_slice(&result.stdout)?);
+            }
+            if op != "pair" || ip.parse::<std::net::Ipv4Addr>().is_err() || child.is_some() {
+                return Err("请重新连接".into());
+            }
+            let mut p = bridge
+                .arg(ip)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()?;
+            let mut line = String::new();
+            io::BufReader::new(p.stdout.take().unwrap()).read_line(&mut line)?;
+            if line.is_empty() {
+                return Err("无法连接，请检查局域网地址和图库路径".into());
+            }
+            let result = serde_json::from_str(&line)?;
+            *child = Some(p);
+            Ok(result)
+        };
+        run().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

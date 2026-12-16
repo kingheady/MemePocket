@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" /><meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'"
+  />
+  <style>
+    body {
+      font:
+        14px/1.6 "Microsoft YaHei",
+        sans-serif;
+      margin: 30px;
+      color: #282924;
+    }
+    h2 {
+      font-size: 21px;
+    }
+    p {
+      color: #696962;
+    }
+    small {
+      display: block;
+      overflow-wrap: anywhere;
+      max-height: 44px;
+      overflow: auto;
+    }
+    button,
+    select {
+      font: inherit;
+      width: 100%;
+      border-radius: 9px;
+      padding: 11px;
+      margin: 12px 0;
+      border: 1px solid #ddd;
+    }
+    button {
+      border: none;
+      color: white;
+      background: #21604f;
+      cursor: pointer;
+    }
+    b {
+      display: block;
+      font:
+        600 21px/1.9 Consolas,
+        monospace;
+      letter-spacing: 1px;
+    }
+    section {
+      padding: 14px 18px;
+      background: #f4f6f4;
+      border-radius: 12px;
+    }
+  </style>
+  <h2>手机互连</h2>
+  <div id="setup">
+    <p>让手机和电脑连上同一个可信 Wi-Fi。选择电脑当前使用的局域网地址。</p>
+    <select id="ip"></select>
+    <section>当前图库<small id="root"></small></section>
+    <p>
+      持有配对码的设备可以读取和添加图库图片。只在自己的手机上输入，勿转发。
+    </p>
+    <button id="start">生成配对码</button>
+  </div>
+  <div id="paired" hidden>
+    <p>打开手机端「互连」，输入下方地址和配对码。</p>
+    <section>电脑地址<b id="addr"></b>配对码<b id="code"></b></section>
+    <p id="time"></p>
+    <button id="done">结束互连并刷新图库</button>
+  </div>
+  <p id="error"></p>
+  <script src="view.js"></script>
+</html>
