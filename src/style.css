@@ -435,3 +435,4 @@ form input {
 .binRow{justify-content:space-between;border-top:1px solid var(--line);padding:13px 0}.binRow div{min-width:0}.binRow b{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-bottom:4px}
 @media(max-height:540px){.brand{height:50px}.cap{margin-top:4px}aside button{height:32px}.folders{min-height:64px}}
 @media(max-width:780px){.bar button{font-size:12px;padding:5px;gap:2px}.bar strong{max-width:100px}}
+.binRow>div{flex:1}.binRow button{flex:none}.trashBox p{overflow-wrap:anywhere}

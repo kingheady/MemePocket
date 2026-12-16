@@ -114,6 +114,8 @@ type TrashRow = { id: string; label: string; count: number };
 const picking = ref(false),
   marked = ref(new Set<string>()),
   rows = ref<TrashRow[]>([]);
+const purging = ref<TrashRow>(),
+  folderTarget = ref("");
 const pending = ref<Item[]>([]),
   removingFolder = ref(""),
   trashError = ref(""),
@@ -139,6 +141,16 @@ function askRemove(items: Item[], folder = "") {
   trashError.value = "";
   modal.value = "remove";
 }
+function editFolder(folder: string) {
+  if (busy.value || trashBusy.value) return;
+  leave();
+  folderTarget.value = folder;
+  input.value = folder.split("\\").pop() || "";
+  error.value = "";
+  target.value = undefined;
+  modal.value = "renameFolder";
+  nextTick(() => edit.value?.select());
+}
 function askFolder(folder: string) {
   if (folder)
     askRemove(
@@ -151,12 +163,13 @@ function askFolder(folder: string) {
 function askMarked() {
   askRemove(results.value.filter((i) => marked.value.has(i.path)));
 }
-async function trash(op: "list" | "recycle" | "restore", id = "") {
+async function trash(op: "list" | "recycle" | "restore" | "purge", id = "") {
   if (trashBusy.value || busy.value) return;
   leave();
   trashBusy.value = true;
   trashError.value = "";
   if (op === "list") {
+    purging.value = undefined;
     modal.value = "bin";
     rows.value = [];
   }
@@ -170,6 +183,10 @@ async function trash(op: "list" | "recycle" | "restore", id = "") {
           : [],
     };
     rows.value = await invoke<TrashRow[]>("trash", { op, req, id });
+    if (op === "purge") {
+      purging.value = undefined;
+      return;
+    }
     if (op !== "list") {
       finishSelection();
       if (op === "recycle") {
@@ -234,10 +251,11 @@ async function act(op: string, i?: Item, paths: string[] = []) {
     const value = await invoke<string>("action", {
       a: {
         op,
-        path: i?.path ?? dir.value,
+        path:
+          op === "renameFolder" ? folderTarget.value : (i?.path ?? dir.value),
         hash: i?.hash ?? "",
         value: input.value,
-        base: i?.tags ?? "",
+        base: op === "renameFolder" ? lib.value.root : (i?.tags ?? ""),
         paths,
       },
     });
@@ -260,9 +278,13 @@ async function act(op: string, i?: Item, paths: string[] = []) {
       return;
     }
     if (op === "choose" && !value) return;
+    if (op === "renameFolder") {
+      finishSelection();
+      message("文件夹已重命名");
+    }
     modal.value = "";
     select(
-      op === "folder"
+      op === "folder" || op === "renameFolder"
         ? "dir:" + value
         : op === "import" && tab.value.startsWith("dir:")
           ? tab.value
@@ -272,6 +294,7 @@ async function act(op: string, i?: Item, paths: string[] = []) {
     await load();
   } catch (e) {
     error.value = String(e);
+    if (op === "renameFolder") return;
     modal.value = "";
     if (op === "import") {
       busy.value = false;
@@ -293,7 +316,10 @@ function dialog(mode: string, i?: Item) {
 function key(e: KeyboardEvent) {
   if (e.isComposing || transferring.value || trashBusy.value) return;
   if (e.key === "Escape") {
-    if (modal.value) modal.value = "";
+    if (modal.value === "bin" && purging.value) {
+      purging.value = undefined;
+      trashError.value = "";
+    } else if (modal.value) modal.value = "";
     else if (picking.value) finishSelection();
     else if (q.value) q.value = "";
     else win.hide();
@@ -391,10 +417,10 @@ onMounted(async () => {
       <div class="folders">
         <button
           v-for="d in ['', ...lib.folders]"
-          :title="d || '未分类'"
+          :title="d ? d + ' · 右键重命名或删除' : '未分类'"
           :class="{ on: tab === 'dir:' + d }"
           @click="select('dir:' + d)"
-          @contextmenu.prevent="askFolder(d)"
+          @contextmenu.prevent="d && editFolder(d)"
           :style="{
             paddingLeft: 12 + Math.min(3, d.split('\\').length - 1) * 12 + 'px',
           }"
@@ -678,20 +704,57 @@ onMounted(async () => {
             </button>
           </div>
         </template>
+        <template v-else-if="purging">
+          <p>
+            永久删除「{{ purging.label }}」{{
+              purging.count > 1 ? "等" : ""
+            }}这一批内容？共 {{ purging.count }} 张表情。
+          </p>
+          <p class="help">
+            {{ new Date(Number(purging.id)).toLocaleString() }} ·
+            删除后无法恢复，也不会进入 Windows 回收站。WebDAV 远端副本会保留。
+          </p>
+          <div class="actions">
+            <div class="space"></div>
+            <button
+              :disabled="trashBusy"
+              @click="
+                purging = undefined;
+                trashError = '';
+              "
+            >
+              取消</button
+            ><button
+              class="danger"
+              :disabled="trashBusy"
+              @click="trash('purge', purging.id)"
+            >
+              {{ trashBusy ? "正在删除…" : "确认永久删除" }}
+            </button>
+          </div>
+        </template>
         <template v-else>
           <p class="help">
-            按删除批次恢复到原位置。回收站保存在当前图库内，文件仍占用磁盘空间。
+            按批次恢复或永久删除。回收站保存在当前图库内，文件仍占用磁盘空间。
           </p>
           <div v-for="r in rows" :key="r.id" class="binRow">
             <div>
-              <b :title="r.label">{{ r.label }}</b
-              ><small
+              <b :title="r.label">{{ r.label }}</b><small
                 >{{ new Date(Number(r.id)).toLocaleString() }} ·
                 {{ r.count }} 张</small
               >
             </div>
             <button :disabled="trashBusy" @click="trash('restore', r.id)">
-              <RotateCcw />恢复
+              <RotateCcw />恢复</button
+            ><button
+              class="red"
+              :disabled="trashBusy"
+              @click="
+                purging = r;
+                trashError = '';
+              "
+            >
+              永久删除
             </button>
           </div>
           <p v-if="!rows.length && !trashError">
@@ -704,13 +767,25 @@ onMounted(async () => {
     <div class="shade" v-else-if="modal" @mousedown.self="modal = ''">
       <form @submit.prevent="act(modal, target)">
         <div class="bar">
-          <strong>{{ target ? "编辑标签" : "新建文件夹" }}</strong>
+          <strong>{{
+            modal === "renameFolder"
+              ? "重命名文件夹"
+              : target
+                ? "编辑标签"
+                : "新建文件夹"
+          }}</strong>
           <div class="space"></div>
           <button type="button" @click="modal = ''"><X /></button>
         </div>
         <img v-if="target" :src="convertFileSrc(target.path)" />
         <p>
-          {{ target ? target.name : "所在位置 · " + (dir || "图库根目录") }}
+          {{
+            modal === "renameFolder"
+              ? folderTarget
+              : target
+                ? target.name
+                : "所在位置 · " + (dir || "图库根目录")
+          }}
         </p>
         <input
           v-model="input"
@@ -720,7 +795,19 @@ onMounted(async () => {
             target ? '用空格分隔，例如 猫猫 无语 摸鱼' : '文件夹名称'
           "
         />
+        <p v-if="modal === 'renameFolder' && error" role="alert" class="red">
+          {{ error }}
+        </p>
         <div class="actions">
+          <button
+            v-if="modal === 'renameFolder'"
+            type="button"
+            class="red"
+            :disabled="busy"
+            @click="askFolder(folderTarget)"
+          >
+            删除文件夹
+          </button>
           <button
             v-if="target"
             type="button"
@@ -735,7 +822,9 @@ onMounted(async () => {
           </button>
           <div class="space"></div>
           <button type="button" @click="modal = ''">取消</button
-          ><button class="primary" :disabled="busy">保存</button>
+          ><button class="primary" :disabled="busy">
+            {{ modal === "renameFolder" ? "重命名" : "保存" }}
+          </button>
         </div>
       </form>
     </div>

@@ -1,4 +1,4 @@
-//! Reversible moves within the selected library only. No permanent deletion.
+//! Reversible moves within the selected library only. Purge only verified trash entries.
 use super::*;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -233,12 +233,142 @@ pub fn exclusions(root: &Path) -> R<BTreeSet<(String, String)>> {
     }
     Ok(set)
 }
-fn restore(root: &Path, id: &str) -> R<()> {
+
+pub fn init_skips(c: &Connection) -> R<()> {
+    c.execute_batch("CREATE TABLE IF NOT EXISTS local_skips (digest TEXT PRIMARY KEY)")?;
+    Ok(())
+}
+fn fingerprint(root: &Path, key: &str, h: &str) -> String {
+    transfer::digest(
+        format!(
+            "{}\n{}\n{}",
+            text(root).to_lowercase(),
+            key.replace('\\', "/").to_lowercase(),
+            h
+        )
+        .as_bytes(),
+    )
+}
+pub fn skipped(c: &Connection, root: &Path, key: &str, h: &str) -> R<bool> {
+    Ok(c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM local_skips WHERE digest=?1)",
+        [fingerprint(root, key, h)],
+        |row| row.get(0),
+    )?)
+}
+fn skip(c: &Connection, root: &Path, key: &str, h: &str) -> R<()> {
+    c.execute(
+        "INSERT OR IGNORE INTO local_skips VALUES (?1)",
+        [fingerprint(root, key, h)],
+    )?;
+    Ok(())
+}
+
+pub fn rename_folder(c: &mut Connection, root: &Path, folder: &str, name: &str) -> R<String> {
+    if !valid(folder) || !transfer::component(name) || name.trim() != name {
+        return Err("文件夹名无效，请检查长度、空格或特殊字符".into());
+    }
+    let p = root.join(folder);
+    safe(root, &p)?;
+    if !p.is_dir() {
+        return Err("文件夹已变化，请刷新".into());
+    }
+    let dest = p.with_file_name(name);
+    if p == dest {
+        return Ok(folder.to_owned());
+    }
+    if dest.try_exists()? {
+        return Err("已有同名文件或文件夹，请换个名字".into());
+    }
+    let tx = c.transaction()?;
+    init_skips(&tx)?;
+    for e in walkdir::WalkDir::new(&p).follow_links(false) {
+        let e = e?;
+        safe(root, e.path())?;
+        if e.file_type().is_file() && supported(e.path()) {
+            skip(
+                &tx,
+                root,
+                &text(e.path().strip_prefix(root)?),
+                &hash(e.path())?,
+            )?;
+        }
+    }
+    move_item(&p, &dest)?;
+    tx.commit()?;
+    Ok(text(dest.strip_prefix(root)?))
+}
+fn purge(c: &mut Connection, root: &Path, id: &str) -> R<()> {
+    let (d, r) = verified(root, id)?;
+    let keys = targets(&r);
+    let tx = c.transaction()?;
+    init_skips(&tx)?;
+    let mut files = Vec::new();
+    let mut dirs = Vec::new();
+    for entry in fs::read_dir(&d)? {
+        let path = entry?.path();
+        if path == d.join("record.json") {
+            continue;
+        }
+        let index = path
+            .file_name()
+            .unwrap()
+            .to_str()
+            .ok_or("未知项目")?
+            .parse::<usize>()?;
+        if index >= keys.len() || path != d.join(index.to_string()) {
+            return Err("回收站含未知项目".into());
+        }
+        safe(root, &path)?;
+        if r.folder.is_empty() {
+            let key = &keys[index];
+            skip(&tx, root, key, &r.files[key])?;
+            files.push((path, &r.files[key]));
+        } else {
+            for e in walkdir::WalkDir::new(&path)
+                .contents_first(true)
+                .follow_links(false)
+            {
+                let e = e?;
+                safe(root, e.path())?;
+                if e.file_type().is_dir() {
+                    dirs.push(e.into_path());
+                    continue;
+                }
+                let key = text(&Path::new(&r.folder).join(e.path().strip_prefix(&path)?))
+                    .replace('/', "\\");
+                let h = r.files.get(&key).ok_or("回收站内容已变化")?;
+                skip(&tx, root, &key, h)?;
+                files.push((e.into_path(), h));
+            }
+        }
+    }
+    for (p, h) in &files {
+        if hash(p)? != **h || fs::metadata(p)?.permissions().readonly() {
+            return Err("文件已变化或只读".into());
+        }
+    }
+    tx.commit()?;
+    for (p, _) in files {
+        safe(root, &p)?;
+        fs::remove_file(p)?;
+    }
+    for p in dirs {
+        safe(root, &p)?;
+        fs::remove_dir(p)?;
+    }
+    let record = d.join("record.json");
+    safe(root, &record)?;
+    fs::remove_file(record)?;
+    fs::remove_dir(d)?;
+    Ok(())
+}
+fn verified(root: &Path, id: &str) -> R<(PathBuf, Record)> {
     let (d, r) = records(root)?
         .into_iter()
         .find(|(d, _)| d.file_name() == Some(std::ffi::OsStr::new(id)))
         .ok_or("这一批已恢复或不可用")?;
-    let mut plan = vec![];
+
     for (i, key) in targets(&r).iter().enumerate() {
         let a = d.join(i.to_string());
         if !a.try_exists()? {
@@ -261,6 +391,18 @@ fn restore(root: &Path, id: &str) -> R<()> {
                 return Err("回收站文件夹已变化".into());
             }
         }
+    }
+    Ok((d, r))
+}
+fn restore(root: &Path, id: &str) -> R<()> {
+    let (d, r) = verified(root, id)?;
+    let mut plan = vec![];
+    for (i, key) in targets(&r).iter().enumerate() {
+        let a = d.join(i.to_string());
+        if !a.try_exists()? {
+            continue;
+        }
+        safe(root, &a)?;
         let b = root.join(key);
         if b.try_exists()? {
             return Err("原位置已有同名项目，请先改名或移走，再恢复".into());
@@ -290,6 +432,7 @@ fn command(app: &AppHandle, req: Request, op: &str, id: &str) -> R<Vec<Row>> {
         "recycle" => {
             recycle(&root, req)?;
         }
+        "purge" => purge(&mut db(app)?, &root, id)?,
         "restore" => restore(&root, id)?,
         "list" => {}
         _ => return Err("无效的回收站操作".into()),
@@ -327,14 +470,14 @@ pub async fn trash(
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn setup(tag: &str) -> PathBuf {
+    pub(super) fn setup(tag: &str) -> PathBuf {
         let d =
             std::env::temp_dir().join(format!("pocket-bin-{}-{tag}-{}", std::process::id(), now()));
         fs::create_dir_all(d.join("收藏/动物")).unwrap();
         fs::write(d.join("收藏/动物/cat.gif"), b"GIF89a").unwrap();
         d
     }
-    fn request(d: &Path, folder: &str) -> Request {
+    pub(super) fn request(d: &Path, folder: &str) -> Request {
         let p = d.join("收藏/动物/cat.gif");
         Request {
             root: text(d),
@@ -388,6 +531,61 @@ mod tests {
         fs::write(d.join("收藏/readme.txt"), b"keep")?;
         assert!(recycle(&d, request(&d, "收藏")).is_err());
         assert!(d.join("收藏/动物/cat.gif").is_file());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod operations {
+    use super::*;
+    #[test]
+    fn purge_checked() -> R<()> {
+        let root = super::tests::setup("purge");
+        let mut c = Connection::open_in_memory()?;
+        let req = super::tests::request(&root, "收藏");
+        let h = req.files[0].hash.clone();
+        let id = recycle(&root, req)?;
+        let d = bin(&root, false)?.join(&id);
+        let extra = d.join("0/other.gif");
+        fs::write(&extra, b"unknown")?;
+        assert!(purge(&mut c, &root, &id).is_err());
+        assert!(purge(&mut c, &root, "..").is_err());
+        assert!(d.join("0/动物/cat.gif").exists());
+        fs::remove_file(extra)?;
+        fs::create_dir_all(root.join("收藏/动物"))?;
+        fs::write(root.join("收藏/动物/cat.gif"), b"new")?;
+        purge(&mut c, &root, &id)?;
+        assert!(skipped(&c, &root, "收藏/动物/cat.gif", &h)?);
+        assert!(!skipped(&c, &root, "收藏/动物/cat.gif", "other")?);
+        assert!(!d.exists());
+        assert_eq!(fs::read(root.join("收藏/动物/cat.gif"))?, b"new");
+        let id = recycle(&root, super::tests::request(&root, ""))?;
+        purge(&mut c, &root, &id)?;
+        assert!(records(&root)?.is_empty());
+        Ok(())
+    }
+    #[test]
+    fn rename_checked() -> R<()> {
+        let root = super::tests::setup("name");
+        let mut c = Connection::open_in_memory()?;
+        let p = root.join("收藏/动物/cat.gif");
+        let h = hash(&p)?;
+
+        fs::create_dir(root.join("已有"))?;
+        for name in ["已有", "CON", "../oops", "a:b", ""] {
+            assert!(rename_folder(&mut c, &root, "收藏", name).is_err());
+        }
+        assert!(rename_folder(&mut c, &root, "", "xx").is_err());
+        assert!(rename_folder(&mut c, &root, "..", "xx").is_err());
+        assert_eq!(rename_folder(&mut c, &root, "收藏", "猫猫")?, "猫猫");
+        assert_eq!(hash(&root.join("猫猫/动物/cat.gif"))?, h);
+        assert!(!p.exists());
+        assert!(skipped(&c, &root, "收藏/动物/cat.gif", &h)?);
+        assert_eq!(
+            rename_folder(&mut c, &root, "猫猫\\动物", "小动物")?,
+            "猫猫\\小动物"
+        );
+        assert!(root.join("猫猫/小动物/cat.gif").is_file());
         Ok(())
     }
 }

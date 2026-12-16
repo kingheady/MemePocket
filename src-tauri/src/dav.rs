@@ -322,6 +322,7 @@ fn sync(
         e.paths.insert(rel);
     }
     validate(&local)?;
+    crate::trash::init_skips(&c)?;
     let exclusions = crate::trash::exclusions(&root)?;
     let outgoing = combine(&local, &remote, &base);
     validate(&outgoing)?;
@@ -339,7 +340,9 @@ fn sync(
         }
         let mut blob = None;
         for remote_path in &remote[h].paths {
-            if exclusions.contains(&(remote_path.to_lowercase(), h.clone())) {
+            if exclusions.contains(&(remote_path.to_lowercase(), h.clone()))
+                || crate::trash::skipped(&c, &root, remote_path, h)?
+            {
                 continue;
             }
             let mut p = remote_path.clone();

@@ -150,6 +150,50 @@
     await click("删除");
     await click("移入回收站");
     await restore();
+    await click("回收站");
+    await wait(() => document.querySelector(".trashBox"), "bin");
+    document.querySelector(".trashBox .bar button").click();
+    await new Promise((r) => setTimeout(r, 160));
+    const work = Array.from(document.querySelectorAll("aside button")).find(
+      (b) => b.textContent.trim() === "工作",
+    );
+    work.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 120));
+    const name = document.querySelector("form input");
+    name.value = "新的工作";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    await click("重命名");
+    await wait(
+      () =>
+        document.querySelector("article") &&
+        !document.querySelector("form") &&
+        document.body.innerText.includes("新的工作"),
+      "folder rename",
+    );
+    document
+      .querySelector("article")
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 120));
+    await click("删除");
+    await click("移入回收站");
+    await wait(
+      () =>
+        !document.querySelector(".trashBox") &&
+        !document.querySelector(".spin"),
+      "deleted",
+    );
+    await click("回收站");
+    await wait(() => document.querySelector(".binRow"), "trash");
+    await click("永久删除");
+    await click("取消");
+    await click("永久删除");
+    await click("确认永久删除");
+    await wait(
+      () =>
+        document.querySelector(".trashBox")?.innerText.includes("回收站是空的"),
+      "purge",
+    );
+    message += " folder rename and purge,";
     message += " single, batch and folder recycle/restore,";
     message += " QQ, WeChat, Telegram and WebDAV forms,";
     message +=

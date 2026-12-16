@@ -279,6 +279,12 @@ fn perform(app: &AppHandle, a: Request) -> R<String> {
         return Ok(String::new());
     }
     let root = current(&c, app)?;
+    if a.op == "renameFolder" {
+        if text(&root) != a.base {
+            return Err("图库已切换，请刷新".into());
+        }
+        return trash::rename_folder(&mut c, &root, &a.path, &a.value);
+    }
     if a.op == "folder" || a.op == "import" {
         let d = root.join(&a.path);
         inside(&root, &d)?;
